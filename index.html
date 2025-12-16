@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Геолокация и Хранилища</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      max-width: 700px;
+      margin: auto;
+    }
+
+    button {
+      margin-top: 10px;
+    }
+
+    ul {
+      padding-left: 20px;
+    }
+
+    .block {
+      margin-bottom: 30px;
+      padding: 15px;
+      border: 1px solid #ccc;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Геолокация и Хранилища</h1>
+
+  <div class="block">
+    <h2>1. Определение местоположения</h2>
+    <button id="geoBtn">Определить местоположение</button>
+    <p id="coords">Координаты не определены</p>
+  </div>
+
+  <div class="block">
+    <h2>2. LocalStorage</h2>
+
+    <input type="text" id="commentInput" placeholder="Введите комментарий" />
+    <br />
+    <button id="saveLocal">Сохранить в LocalStorage</button>
+
+    <h3>Сохранённые данные:</h3>
+    <ul id="localList"></ul>
+  </div>
+
+  <div class="block">
+    <h2>3. IndexedDB</h2>
+
+    <button id="saveDB">Сохранить в IndexedDB</button>
+
+    <h3>Данные из IndexedDB:</h3>
+    <ul id="dbList"></ul>
+  </div>
+
+<script>
+/* -------------------------------
+   1. Геолокация
+-------------------------------- */
+
+let currentPosition = null;
+
+document.getElementById('geoBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) {
+    alert('Geolocation не поддерживается');
+    return;
+  }
+
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      const { latitude, longitude } = position.coords;
+      currentPosition = { latitude, longitude };
+
+      document.getElementById('coords').textContent =
+        `Широта: ${latitude}, Долгота: ${longitude}`;
+    },
+    () => {
+      alert('Не удалось получить геолокацию');
+    }
+  );
+});
+
+const LOCAL_KEY = 'geoComments';
+
+document.getElementById('saveLocal').addEventListener('click', () => {
+  const text = document.getElementById('commentInput').value;
+
+  if (!text || !currentPosition) {
+    alert('Введите комментарий и определите местоположение');
+    return;
+  }
+
+  const data = JSON.parse(localStorage.getItem(LOCAL_KEY)) || [];
+
+  data.push({
+    comment: text,
+    coords: currentPosition,
+    date: new Date().toLocaleString()
+  });
+
+  localStorage.setItem(LOCAL_KEY, JSON.stringify(data));
+  document.getElementById('commentInput').value = '';
+
+  renderLocalStorage();
+});
+
+function renderLocalStorage() {
+  const list = document.getElementById('localList');
+  list.innerHTML = '';
+
+  const data = JSON.parse(localStorage.getItem(LOCAL_KEY)) || [];
+
+  data.forEach(item => {
+    const li = document.createElement('li');
+    li.textContent = `${item.comment} — (${item.coords.latitude}, ${item.coords.longitude}) [${item.date}]`;
+    list.appendChild(li);
+  });
+}
+
+renderLocalStorage();
+
+let db;
+const request = indexedDB.open('GeoDatabase', 1);
+
+request.onupgradeneeded = (event) => {
+  db = event.target.result;
+
+  if (!db.objectStoreNames.contains('comments')) {
+    db.createObjectStore('comments', {
+      keyPath: 'id',
+      autoIncrement: true
+    });
+  }
+};
+
+request.onsuccess = (event) => {
+  db = event.target.result;
+  renderIndexedDB();
+};
+
+request.onerror = () => {
+  alert('Ошибка IndexedDB');
+};
+
+document.getElementById('saveDB').addEventListener('click', () => {
+  const text = document.getElementById('commentInput').value;
+
+  if (!text || !currentPosition) {
+    alert('Введите комментарий и определите местоположение');
+    return;
+  }
+
+  const transaction = db.transaction(['comments'], 'readwrite');
+  const store = transaction.objectStore('comments');
+
+  store.add({
+    comment: text,
+    coords: currentPosition,
+    date: new Date().toLocaleString()
+  });
+
+  transaction.oncomplete = () => {
+    renderIndexedDB();
+  };
+});
+
+function renderIndexedDB() {
+  const list = document.getElementById('dbList');
+  list.innerHTML = '';
+
+  const transaction = db.transaction(['comments'], 'readonly');
+  const store = transaction.objectStore('comments');
+
+  store.openCursor().onsuccess = (event) => {
+    const cursor = event.target.result;
+    if (cursor) {
+      const item = cursor.value;
+      const li = document.createElement('li');
+      li.textContent = `${item.comment} — (${item.coords.latitude}, ${item.coords.longitude}) [${item.date}]`;
+      list.appendChild(li);
+      cursor.continue();
+    }
+  };
+}
+</script>
+
+</body>
+</html>
